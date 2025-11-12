@@ -1,0 +1,68 @@
+services:
+  db:
+    image: mariadb:10.6
+    container_name: mariadb-compose
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      start_period: 10s
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    restart: always
+    environment:
+      MARIADB_ROOT_PASSWORD: ${root_password_secret}
+      MARIADB_DATABASE: ServiceDB                 
+      MARIADB_USER: app_user                      
+      MARIADB_PASSWORD: ${app_password_secret}
+    ports:
+      - "3306:3306"
+    networks:
+      - mariadb_network
+    volumes:
+      - db-data:/var/lib/mysql
+
+  filler:
+    ports:
+      - "8001:8044" #внешний:внутренний_докера
+    depends_on:
+      db:
+        condition: service_healthy
+    build: 
+      context: .
+      dockerfile: Dockerfile.filler
+    command: python filler.py
+    networks:
+      - mariadb_network
+    environment:
+      DB_HOST: db                  # Имя сервиса БД
+      DB_USER: app_user
+      DB_PASSWORD: ${app_password_secret}
+      DB_NAME: ServiceDB
+
+  web:
+    build: 
+      context: .
+      dockerfile: Dockerfile.web
+    ports:
+      - "8000:8000" #внешний:внутренний_докера
+    depends_on:
+      db:
+        condition: service_started
+      filler:
+        condition: service_completed_successfully
+    networks:
+      - mariadb_network
+    command: python web.py
+    environment:
+      DB_HOST: db
+      DB_USER: app_user
+      DB_PASSWORD: ${app_password_secret}
+      DB_NAME: ServiceDB
+
+
+networks:
+  mariadb_network:
+    driver: bridge
+
+volumes:
+  db-data: 
